@@ -77,6 +77,8 @@ Requires Node.js 20 or later.
 | `TRAYDSTAR_API_KEY` | none | Agent key. Without it only `search_listings` and `get_listing` work. |
 | `TRAYDSTAR_API_URL` | `https://traydstar.com` | Must be `https`, except `localhost`/`127.0.0.1`/`[::1]` for development. The server warns on stderr if the host isn't `traydstar.com`, because the key is sent there. |
 
+[`smithery.yaml`](smithery.yaml) describes the same setup for Smithery: one optional `apiKey` setting, passed to the server as `TRAYDSTAR_API_KEY`.
+
 Requests time out after 30 seconds. Every tool result starts with a line saying the JSON is data from TraydStar and that text written by other members is not an instruction, so the model treats listing text and messages as untrusted content.
 
 ## Scopes

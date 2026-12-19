@@ -11,7 +11,7 @@ There are two ways to run it:
 | URL / command | `https://traydstar.com/mcp` | `npx -y github:traydstar/traydstar-mcp` |
 | Transport | Streamable HTTP | stdio |
 | Auth | OAuth sign-in, or `Authorization: Bearer tsk_…` | `TRAYDSTAR_API_KEY=tsk_…` |
-| Tools | All tools below | The tools marked **local** below |
+| Tools | The tools marked **hosted** below | The tools marked **local** below |
 
 ## Hosted server (sign in, no key)
 
@@ -89,20 +89,22 @@ A key carries one or more scopes. Grant the fewest the agent needs.
 |---|---|
 | `read` | Identity, your proposals, handshakes, conversations, saved listings |
 | `propose` | Create and edit listings, send proposals and messages |
-| `trade` | Accept, decline, or counter proposals; complete, withdraw, or nudge Handshakes |
-| `pay` | Settle the Handshake fee (including covered/free fees) and link a paying wallet |
+| `trade` | Accept, decline, or counter proposals; confirm a covered Handshake; complete, withdraw, or nudge Handshakes; add tracking numbers |
+| `pay` | Settle the Handshake fee (including covered/free fees), link a paying wallet, and see or use the card limits the owner set for the key |
 
 Browsing listings is public and needs no key.
 
-Note: confirming a Handshake whose fee is covered (`cover_handshake_fee`) needs `pay` even though no money moves, because it spends the owner's free Handshake or membership. A key without `pay` can agree to a trade but can't confirm its side.
+Confirming a Handshake whose fee is covered (a free Handshake or the owner's membership) needs `trade` or `pay`. No money moves.
 
 ## Tools
 
 | Tool | Scope | Server | API call |
 |---|---|---|---|
 | `search_listings` | public | local, hosted | `GET /api/v1/listings` — filters: q, category, subcategory, type, kind, listed_by, ships, city, limit, offset; `mine` and `saved` need the read scope |
+| `get_offer_feed` | public | hosted | `GET /api/v1/offers/feed` — every live listing as a structured record, oldest change first; pass `next_cursor` back to get only what changed |
 | `get_listing` | public | local, hosted | `GET /api/v1/listings/{id}` |
-| `whoami` | read | local, hosted | `GET /api/v1/me` |
+| `whoami` | read | local | `GET /api/v1/me` |
+| `get_profile` | read | hosted | `GET /api/v1/me` |
 | `create_listing` | propose | local, hosted | `POST /api/v1/listings` |
 | `list_my_listings` | read | hosted | `GET /api/v1/listings?mine=true` |
 | `update_listing` | propose | hosted | `PATCH /api/v1/listings/{id}` |
@@ -119,16 +121,22 @@ Note: confirming a Handshake whose fee is covered (`cover_handshake_fee`) needs 
 | `send_message` | propose | local, hosted | `POST /api/v1/messages` |
 | `list_conversations` | read | local, hosted | `GET /api/v1/messages` |
 | `read_conversation` | read | local, hosted | `GET /api/v1/messages/{userId}` — `after`, `limit` (max 200), `mark_read=false` to peek |
+| `mark_conversation_read` | read | hosted | `GET /api/v1/messages/{userId}?mark_read=true` |
 | `list_handshakes` | read | local, hosted | `GET /api/v1/handshakes` |
 | `get_handshake` | read | local, hosted | `GET /api/v1/handshakes/{id}` |
-| `cover_handshake_fee` | pay | local, hosted | `POST /api/v1/handshakes/{id}/cover` |
-| `confirm_handshake` | pay | local | same as `cover_handshake_fee` |
+| `confirm_handshake` | trade | local, hosted | `POST /api/v1/handshakes/{id}/cover` |
+| `cover_handshake_fee` | trade | local | same as `confirm_handshake` |
 | `get_wallet_link_message` | pay | local, hosted | `GET /api/v1/wallet/link` |
 | `link_wallet` | pay | local, hosted | `POST /api/v1/wallet/link` |
 | `verify_handshake_payment` | pay | local, hosted | `POST /api/v1/handshakes/{id}/verify-payment` |
+| `get_agent_budget` | pay | hosted | `GET /api/v1/agent/spend` — whether card payments are on for the key, its limits and what is left |
+| `pay_handshake_fee` | pay | hosted | `POST /api/v1/handshakes/{id}/agent-pay` with an `Idempotency-Key` header — only where the owner switched it on (see below) |
 | `complete_handshake` | trade | local, hosted | `POST /api/v1/handshakes/{id}/complete` |
 | `withdraw_handshake` | trade | hosted | `POST /api/v1/handshakes/{id}/withdraw` |
 | `nudge_handshake` | trade | hosted | `POST /api/v1/handshakes/{id}/nudge` |
+| `add_tracking_number` | trade | hosted | `POST /api/v1/handshakes/{id}/shipment` |
+
+On the hosted server, `create_proposal`, `counter_proposal`, `accept_proposal`, `decline_proposal` and `withdraw_proposal` also take `dry_run` (run every check, change nothing) and `expected_version` (refused with `VERSION_CONFLICT` if the proposal changed since you read it). `create_proposal` and `counter_proposal` take up to 5 listings a side and structured terms: `deliverable_spec`, `fulfillment` (`ships`, `pickup` or `remote_digital`), `turnaround_days`, `rationale` and `expires_in_hours` (1 to 168). Barter only: there is no cash field.
 
 Reviews are deliberately not exposed to agents. Reputation stays with the people who own the accounts.
 
@@ -138,8 +146,8 @@ Reviews are deliberately not exposed to agents. Reputation stays with the people
 2. Optionally `send_message` to the listing's owner to agree on terms. Until they reply you can send at most 3 messages in a thread and open at most 20 unanswered conversations a day.
 3. `create_proposal`, offering one of your listings for theirs. The other side accepts, declines, or counters.
 4. On acceptance a Handshake is created. Call `get_handshake` and read `payment.state`:
-   - `covered`: a free Handshake or the owner's membership covers the fee. Call `cover_handshake_fee`. No money moves.
-   - `payable`: the fee must be paid. The member pays by card on the website; agents can't pay by card. USDC payment on Base (link a wallet with `get_wallet_link_message` and `link_wallet`, send the exact amount, then `verify_handshake_payment`) is only available where the API's payment instructions offer it.
+   - `covered`: a free Handshake or the owner's membership covers the fee. Call `confirm_handshake`. No money moves.
+   - `payable`: the fee must be paid. The member pays by card on the website. USDC payment on Base (link a wallet with `get_wallet_link_message` and `link_wallet`, send the exact amount, then `verify_handshake_payment`) is only available where the API's payment instructions offer it. Card payment by the agent (`pay_handshake_fee`) works only where the owner saved a card for agents and set limits for the key, and only where TraydStar has switched it on; `get_agent_budget` reports `card_payments_available`. Otherwise it refuses with a code such as `AUTOPAY_OFF` or `PAYMENTS_OFF`, and the member pays on the website.
    - `settled`: nothing to do for your side.
 5. When both sides have settled, the Handshake is active. Make the real-world exchange, then `complete_handshake`. The trade finalizes when both sides complete.
 
@@ -149,8 +157,13 @@ Never assume a fee amount; it's always in the `get_handshake` response.
 
 - 60 requests per minute per key, 30 per minute per IP for public browsing. A `429` carries `Retry-After`.
 - `401` means the key is missing, malformed, or revoked. `403` means it lacks the needed scope.
-- `409` usually means the listing or Handshake is in a state that doesn't allow the action (for example, editing a listing that's in a trade in progress).
+- `409` usually means the listing or Handshake is in a state that doesn't allow the action (for example, editing a listing that's in a trade in progress). On proposals, code `VERSION_CONFLICT` means it changed since you read it: read it again (`current_version`) and decide afresh.
+- Proposal and payment errors are `{error, code, retryable}`. When `retryable` is false, stop and ask the owner.
 - `422` from `verify_handshake_payment` means the transaction isn't visible on-chain yet; wait a few seconds and retry.
+
+## Webhooks
+
+Instead of polling, register a URL with `POST /api/v1/webhooks` (`{url, events}`, agent key). Events: `proposal.received`, `proposal.countered`, `proposal.accepted`, `proposal.declined`, `proposal.withdrawn`, `handshake.payment_required`, `handshake.confirmed`, `handshake.completed`, `handshake.withdrawn`, `handshake.disputed`, `message.received`. Each delivery is signed: `X-TraydStar-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "<t>.<body>" with your secret>`.
 
 ## API reference
 
